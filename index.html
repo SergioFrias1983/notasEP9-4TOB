@@ -105,6 +105,16 @@
   .cartel { margin: 0 12px 10px; padding: 12px 14px; border-radius: 12px;
     background: #e8f1fb; border: 1px solid #bcd0e6; color: #1e3a5f;
     font-size: .98rem; line-height: 1.35; text-align: center; }
+  .plazo { margin: 4px 12px 10px; padding: 12px 14px; border-radius: 14px; text-align: center;
+    background: #fff3c4; border: 2px solid #e0b100; color: #5c4400; }
+  .plazo-tit { font-weight: 700; font-size: 1rem; }
+  .plazo-num { font-size: 1.9rem; font-weight: 800; margin: 4px 0 2px; color: #1f2328;
+    font-variant-numeric: tabular-nums; letter-spacing: .5px; }
+  .plazo-num small { font-size: .95rem; font-weight: 700; color: #5c4400; margin: 0 6px 0 2px; }
+  .plazo-pie { font-size: .9rem; }
+  .plazo.urgente { background: #fde2e2; border-color: #dc2626; color: #7f1d1d; }
+  .plazo.urgente .plazo-num, .plazo.urgente .plazo-num small { color: #b91c1c; }
+  .plazo.cerrado { background: #f1f3f5; border-color: #9ca3af; color: #374151; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -115,6 +125,12 @@
   <div class="sub" id="sub">Cargando…</div>
   <div class="sub" id="visitas" hidden></div>
 </header>
+
+<div class="plazo" id="plazo" hidden role="timer" aria-live="off">
+  <div class="plazo-tit" id="plazoTit">⏰ Tiempo para entregar las actividades</div>
+  <div class="plazo-num" id="plazoNum"></div>
+  <div class="plazo-pie" id="plazoPie"></div>
+</div>
 
 <div class="tools">
   <input id="buscar" type="search" placeholder="Escribí tu nombre…" autocomplete="off">
@@ -142,8 +158,8 @@
 
 <script>
 /* Versión de la página: se cambia en cada actualización */
-const VERSION = "2.2";
-const FECHA_VERSION = "25/11/2026";
+const VERSION = "2.3";
+const FECHA_VERSION = "29/11/2026";
 
 /* ===================== CONFIGURACIÓN =====================
    Para usar esta página con otra planilla, cambiá estos valores,
@@ -161,7 +177,9 @@ const CONFIG = {
   titulo: "4to B – 3er trimestre",
   notaBaja: 6,                                       // notas menores a este número se marcan en rojo
   contador: "https://script.google.com/macros/s/AKfycbx3V67Z9Ri4LLpJzsgfQcsWptr2T6baLGg20tV9JGK0b5NyWaXr2wCjpQmcMR_0UKudiA/exec",                                    // link de la aplicación web de Apps Script (hoja VISTAS). Vacío = sin contador
-  pagina: "4TOB-3erTRIM"                             // nombre con el que se anotan las visitas en la hoja VISTAS
+  pagina: "4TOB-3erTRIM",                            // nombre con el que se anotan las visitas en la hoja VISTAS
+  // Fecha límite para entregar (hora de Argentina). Dejar "" para no mostrar el contador
+  fechaLimite: "2026-11-29T23:59:00-03:00"
 };
 
 const p = new URLSearchParams(location.search);
@@ -435,6 +453,37 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && Date.now() - ultimaCarga > 60000) cargar();
 });
 cargar();
+
+/* ---------- Contador regresivo hasta la fecha límite ---------- */
+(function () {
+  if (!CONFIG.fechaLimite) return;
+  const limite = new Date(CONFIG.fechaLimite);
+  if (isNaN(limite)) return;
+  const dias = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+  const p2 = n => String(n).padStart(2, "0");
+  // Fecha y hora del cierre mostradas en hora de Argentina
+  const ar = new Date(limite.getTime() - 3 * 3600 * 1000);
+  const cierre = dias[ar.getUTCDay()] + " " + p2(ar.getUTCDate()) + "/" + p2(ar.getUTCMonth() + 1) +
+    " a las " + p2(ar.getUTCHours()) + ":" + p2(ar.getUTCMinutes());
+  $("plazo").hidden = false;
+  function tic() {
+    const ms = limite - Date.now();
+    if (ms <= 0) {
+      $("plazo").className = "plazo cerrado";
+      $("plazoTit").textContent = "⛔ Terminó el plazo de entrega";
+      $("plazoNum").textContent = "";
+      $("plazoPie").textContent = "Cerró el " + cierre + " hs";
+      return;
+    }
+    const s = Math.floor(ms / 1000);
+    const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), seg = s % 60;
+    $("plazo").className = "plazo" + (h < 6 ? " urgente" : "");
+    $("plazoNum").innerHTML = h + "<small>h</small>" + p2(m) + "<small>min</small>" + p2(seg) + "<small>s</small>";
+    $("plazoPie").textContent = "Cierra el " + cierre + " hs";
+    setTimeout(tic, 1000 - (Date.now() % 1000) + 5);
+  }
+  tic();
+})();
 
 /* ---------- Registro en la hoja VISTAS: un renglón por cada visita o toque en "Actualizar notas" ---------- */
 function registrar(accion, alumno) {
