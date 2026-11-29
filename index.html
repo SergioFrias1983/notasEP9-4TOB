@@ -105,6 +105,16 @@
   .cartel { margin: 0 12px 10px; padding: 12px 14px; border-radius: 12px;
     background: #e8f1fb; border: 1px solid #bcd0e6; color: #1e3a5f;
     font-size: .98rem; line-height: 1.35; text-align: center; }
+  .forms { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  .btnForm { display: flex; align-items: center; justify-content: center; gap: 10px;
+    min-height: 48px; padding: 10px 16px; border-radius: 12px; text-decoration: none;
+    background: var(--head); color: #fff; font-weight: 700; font-size: 1.05rem;
+    border: 2px solid var(--head); box-shadow: 0 2px 6px rgba(47,93,138,.25); }
+  .btnForm .ext { font-size: 1.1rem; opacity: .9; }
+  .btnForm:active { transform: translateY(1px); box-shadow: none; }
+  .btnForm:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
+  .btnForm.hecho { background: #fff; color: var(--head); box-shadow: none; font-weight: 600; }
+  .thForm { color: #fff; text-decoration: none; }
   .plazo { margin: 4px 12px 10px; padding: 12px 14px; border-radius: 14px; text-align: center;
     background: #fff3c4; border: 2px solid #e0b100; color: #5c4400; }
   .plazo-tit { font-weight: 700; font-size: 1rem; }
@@ -158,7 +168,7 @@
 
 <script>
 /* Versión de la página: se cambia en cada actualización */
-const VERSION = "2.3";
+const VERSION = "2.4";
 const FECHA_VERSION = "29/11/2026";
 
 /* ===================== CONFIGURACIÓN =====================
@@ -173,13 +183,24 @@ const CONFIG = {
   promedio: "G",                                     // columna del promedio (Nota de carpeta). Dejar "" si no hay
   tituloPromedio: "Nota de carpeta",
   columnas: "auto",                                  // "auto" = las columnas entre "ci" y "cf" de la fila 2
-  columnasRespaldo: "J,K,L,M,N,O,P,Q",                // se usan solo si no se encuentran "ci" y "cf"
+  columnasRespaldo: "J,K,L,M,N,O,P,Q",               // se usan solo si no se encuentran "ci" y "cf"
   titulo: "4to B – 3er trimestre",
   notaBaja: 6,                                       // notas menores a este número se marcan en rojo
-  contador: "https://script.google.com/macros/s/AKfycbx3V67Z9Ri4LLpJzsgfQcsWptr2T6baLGg20tV9JGK0b5NyWaXr2wCjpQmcMR_0UKudiA/exec",                                    // link de la aplicación web de Apps Script (hoja VISTAS). Vacío = sin contador
+  contador: "https://script.google.com/macros/s/AKfycbx3V67Z9Ri4LLpJzsgfQcsWptr2T6baLGg20tV9JGK0b5NyWaXr2wCjpQmcMR_0UKudiA/exec",                              // link de la aplicación web de Apps Script (hoja VISTAS). Vacío = sin contador
   pagina: "4TOB-3erTRIM",                            // nombre con el que se anotan las visitas en la hoja VISTAS
   // Fecha límite para entregar (hora de Argentina). Dejar "" para no mostrar el contador
-  fechaLimite: "2026-11-29T23:59:00-03:00"
+  fechaLimite: "2026-11-29T23:59:00-03:00",
+  // Formularios para completar: nombre de la actividad (fila 1) → link del formulario
+  formularios: {
+    "act01": "https://forms.gle/Gmdc3wKxkQhNivk66",
+    "act02": "https://forms.gle/wd12FdY2e8U4Rynn8",
+    "act03": "https://forms.gle/bVH8kYoAyTgcoaHt8",
+    "act04": "https://forms.gle/29NUaVyvjAKGcdci8",
+    "act05": "https://forms.gle/waWTbf1LRR82SZst8",
+    "act06": "https://forms.gle/SjtNXhF4WLJuanb18",
+    "act07": "https://forms.gle/vhGQXSyaQbYeWtog7",
+    "act08": "https://forms.gle/cigUbEpnRaxVyiHx9"
+  }
 };
 
 const p = new URLSearchParams(location.search);
@@ -193,8 +214,10 @@ const cfg = {
   titulo: p.get("titulo") || CONFIG.titulo,
   notaBaja: Number(p.get("notaBaja") || CONFIG.notaBaja),
   contador: CONFIG.contador,
-  pagina: p.get("pagina") || (p.get("hoja") ? (p.get("titulo") || p.get("hoja")) : CONFIG.pagina)
+  pagina: p.get("pagina") || (p.get("hoja") ? (p.get("titulo") || p.get("hoja")) : CONFIG.pagina),
+  formularios: CONFIG.formularios || {}
 };
+const linkForm = et => cfg.formularios[String(et).trim().toLowerCase()] || "";
 
 const $ = id => document.getElementById(id);
 $("version").textContent = "Versión " + VERSION + " · " + FECHA_VERSION;
@@ -207,6 +230,7 @@ const guardar = (k, v) => { try { v == null ? localStorage.removeItem(clave + k)
 const leer = k => { try { return localStorage.getItem(clave + k); } catch (e) { return null; } };
 
 let alumnos = [];      // [{nombre, clave, notas:[{et, v}]}]
+let etiquetas = {};    // columna → nombre a mostrar (fila 1, o fila 2 si la fila 1 está vacía)
 let actividades = [];  // ["act01", ...]
 let abierto = leer("abierto");
 let vista = leer("vista") || (window.innerWidth >= 700 ? "tabla" : "tarjetas");
@@ -221,12 +245,13 @@ async function cargar() {
   if (!alumnos.length) { $("estado").hidden = false; $("estado").textContent = "Cargando notas…"; }
 
   try {
-    // Columnas de actividades: fijas, o detectadas entre "ci" y "cf" (se buscan cada vez)
+    // Columnas de actividades: fijas, o detectadas entre "ci" y "cf"
     const columnas = cfg.columnas === "auto" ? await detectarColumnas() : cfg.columnas;
 
     // headers=1: la fila 1 se usa como encabezado (act01, act02…)
     const url = baseGviz() + "&headers=1&tq=" +
       encodeURIComponent("select " + [cfg.nombre, cfg.promedio, columnas].filter(Boolean).join(",")) + "&_=" + Date.now();
+
     const texto = await (await fetch(url)).text();
     const datos = JSON.parse(texto.slice(texto.indexOf("{"), texto.lastIndexOf("}") + 1));
     if (datos.status === "error") throw new Error("error");
@@ -256,7 +281,14 @@ async function detectarColumnas() {
     const fin = t.cols.findIndex((_, i) => i > ini && marca(f2, i) === "cf");
     if (ini === -1 || fin === -1) throw new Error("sin ci/cf");
     const cols = [];
-    for (let i = ini + 1; i < fin; i++) if (valor(f1[i])) cols.push(t.cols[i].id);
+    etiquetas = {};
+    for (let i = ini + 1; i < fin; i++) {
+      // Todas las columnas entre ci y cf; el nombre sale de la fila 1, y si está vacía, de la fila 2
+      const nombre = valor(f1[i]) || valor(f2[i]);
+      if (!nombre) continue;
+      cols.push(t.cols[i].id);
+      etiquetas[t.cols[i].id] = nombre;
+    }
     if (!cols.length) throw new Error("sin actividades");
     return cols.join(",");
   } catch (e) {
@@ -271,7 +303,7 @@ function valor(c) {
 
 function procesar(t) {
   const desde = cfg.promedio ? 2 : 1;   // columnas de actividades empiezan después del nombre (y del promedio)
-  actividades = t.cols.slice(desde).map(col => (col.label || col.id).trim());
+  actividades = t.cols.slice(desde).map(col => (etiquetas[col.id] || col.label || col.id).trim());
   alumnos = [];
   // slice(1): se saltea la fila 2 de la planilla
   t.rows.slice(1).forEach(r => {
@@ -327,6 +359,7 @@ function armarLista() {
       d.innerHTML = '<span class="et"></span><span class="v"></span>';
       d.querySelector(".et").textContent = n.et;
       d.querySelector(".v").textContent = n.v === "" ? "–" : n.v;
+      if (linkForm(n.et)) d.querySelector(".et").textContent = n.et + " 📝";
       grilla.appendChild(d);
     });
     const pie = document.createElement("div");
@@ -340,7 +373,25 @@ function armarLista() {
       pr.querySelector(".v").textContent = a.promedio === "" ? "–" : a.promedio;
       det.append(pr);
     }
-    det.append(grilla, pie);
+    // Botones grandes para los formularios de las actividades (debajo de la grilla)
+    const forms = document.createElement("div");
+    forms.className = "forms";
+    a.notas.forEach(n => {
+      const lf = linkForm(n.et);
+      if (!lf) return;
+      const hecho = n.v !== "";
+      const b = document.createElement("a");
+      b.className = "btnForm" + (hecho ? " hecho" : "");
+      b.href = lf; b.target = "_blank"; b.rel = "noopener";
+      b.setAttribute("aria-label", "Completar el formulario de " + n.et + " (se abre en una pestaña nueva)");
+      b.innerHTML = '<span class="txt"></span><span class="ext" aria-hidden="true">↗</span>';
+      b.querySelector(".txt").textContent = "📝 Completar " + n.et;
+      b.addEventListener("click", () => registrar("Formulario " + n.et, a.nombre).catch(() => {}));
+      forms.appendChild(b);
+    });
+    det.append(grilla);
+    if (forms.children.length) det.append(forms);
+    det.append(pie);
 
     fila.addEventListener("click", () => alternar(li));
     li.append(fila, det);
@@ -391,6 +442,13 @@ function armarTabla() {
   titulos.forEach((t, i) => {
     const th = document.createElement("th");
     th.textContent = t;
+    if (i > 0 && linkForm(t)) {
+      const a = document.createElement("a");
+      a.href = linkForm(t); a.target = "_blank"; a.rel = "noopener";
+      a.className = "thForm"; a.textContent = " 📝"; a.title = "Abrir formulario";
+      a.addEventListener("click", () => registrar("Formulario " + t).catch(() => {}));
+      th.appendChild(a);
+    }
     if (i === 0) th.className = "nombre";
     cab.appendChild(th);
   });
